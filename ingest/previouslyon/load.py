@@ -15,7 +15,8 @@ TEAM_COLS = ["match_id", "team_id", "opponent_id", "is_home", "kickoff", "compet
              "goals_against", "result", "shootout_won", "coach_id", "coach_source"]
 EVENT_COLS = ["match_id", "seq", "minute", "added_minute", "type", "team_id", "player_id", "related_id"]
 MATCH_COLS = ["id", "competition_id", "season", "round", "kickoff", "home_team_id", "away_team_id",
-              "home_score", "away_score", "decided_by", "home_pens", "away_pens", "aggregate", "detail_level"]
+              "home_score", "away_score", "decided_by", "home_pens", "away_pens", "aggregate", "detail_level",
+              "added_h1", "added_h2", "added_et1", "added_et2"]
 
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "db" / "migrations"
@@ -79,18 +80,19 @@ def save_match(conn: psycopg.Connection, pm: ParsedMatch) -> None:
 
 
 # A team's coach for a match without one = the coach of its previous and next matches,
-# when those two agree and are within 45 days. If they differ (a sacking in between),
+# when those two agree and are within 120 days (long enough to span a summer break, so a
+# season-opening cup game gets one). If they differ (a sacking in between),
 # it stays NULL rather than guessing.
 INFER_COACHES = """
 WITH gaps AS (
     SELECT t.match_id, t.team_id,
       (SELECT p.coach_id FROM team_matches p
         WHERE p.team_id = t.team_id AND p.coach_source = 'fotmob'
-          AND p.kickoff < t.kickoff AND p.kickoff > t.kickoff - interval '45 days'
+          AND p.kickoff < t.kickoff AND p.kickoff > t.kickoff - interval '120 days'
         ORDER BY p.kickoff DESC LIMIT 1) AS prev_coach,
       (SELECT n.coach_id FROM team_matches n
         WHERE n.team_id = t.team_id AND n.coach_source = 'fotmob'
-          AND n.kickoff > t.kickoff AND n.kickoff < t.kickoff + interval '45 days'
+          AND n.kickoff > t.kickoff AND n.kickoff < t.kickoff + interval '120 days'
         ORDER BY n.kickoff ASC LIMIT 1) AS next_coach
     FROM team_matches t
     WHERE t.coach_source IS DISTINCT FROM 'fotmob'

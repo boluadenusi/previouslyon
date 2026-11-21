@@ -14,6 +14,7 @@ import gzip
 import json
 import os
 import sys
+import time
 from collections import Counter
 
 import psycopg
@@ -57,6 +58,7 @@ def migrate(conn: psycopg.Connection) -> None:
         print(f"  applied migration {name}", flush=True)
 
 
+RECONNECTS = 5  # database reconnect attempts before giving up
 MAX_CONSECUTIVE_ERRORS = 20  # something systematic is wrong (blocked, offline, schema change): stop
 
 
@@ -76,6 +78,8 @@ def load_matches(conn, fm: FotMob, args, comps, cur_year: int, stats: Counter) -
     """Fetch, parse and save every relevant match. Raises Blocked / Abort to stop the run."""
     consecutive_errors = 0
     recent_cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
+    # a rerun (or a reconnect) skips matches already saved; `reload` re-saves everything after a parser change
+    saved = {r[0] for r in conn.execute("SELECT id FROM matches").fetchall()}
     for comp in comps:
         seasons = seasons_for(comp, cur_year)
         if args.season:
@@ -99,6 +103,8 @@ def load_matches(conn, fm: FotMob, args, comps, cur_year: int, stats: Counter) -
             for m in fixtures:
                 kick = dt.datetime.fromisoformat(m["status"]["utcTime"].replace("Z", "+00:00"))
                 refresh = args.mode == "update" and kick > recent_cutoff
+                if not refresh and int(m["id"]) in saved:
+                    continue
                 if args.mode == "update" and not refresh and fm.has_match(m["id"]):
                     continue
                 try:
@@ -133,18 +139,28 @@ def run(args) -> None:
     fm = FotMob(delay=args.delay)
     comps = [BY_ID[c] for c in args.comp] if args.comp else COMPETITIONS
     stats = Counter()
-    with psycopg.connect(db_url()) as conn:
-        migrate(conn)
-        ensure_competitions(conn)
-        conn.commit()
+    for attempt in range(1, RECONNECTS + 1):
         try:
-            load_matches(conn, fm, args, comps, current_start_year(), stats)
-        except (Blocked, Abort) as e:
-            conn.commit()  # keep everything loaded so far; a rerun resumes from the cache
-            print(f"stopped: {e}. Loaded so far: {dict(stats)}", file=sys.stderr, flush=True)
-            sys.exit(2)
-        d = derive(conn)
-        conn.commit()
+            with psycopg.connect(db_url()) as conn:
+                migrate(conn)
+                ensure_competitions(conn)
+                conn.commit()
+                try:
+                    load_matches(conn, fm, args, comps, current_start_year(), stats)
+                except (Blocked, Abort) as e:
+                    conn.commit()  # keep everything loaded so far; a rerun resumes from the cache
+                    print(f"stopped: {e}. Loaded so far: {dict(stats)}", file=sys.stderr, flush=True)
+                    sys.exit(2)
+                d = derive(conn)
+                conn.commit()
+            break
+        except psycopg.OperationalError as e:
+            # usually the laptop slept and the connection dropped: reconnect and carry on
+            # (saved matches are skipped, fetched ones come from the cache)
+            if attempt == RECONNECTS:
+                raise
+            print(f"  ! database connection lost ({e}); reconnecting in 30s ({attempt}/{RECONNECTS - 1})", file=sys.stderr, flush=True)
+            time.sleep(30)
     print(f"done: {dict(stats)}; derived {d}; requests {fm.requests_made}")
 
 

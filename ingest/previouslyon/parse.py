@@ -175,8 +175,14 @@ def parse_match(data: dict, competition_id: int, season: str, fixture: dict | No
     events_raw = ((content.get("matchFacts") or {}).get("events") or {}).get("events") or []
     seq = 0
     event_goals = 0
+    added_board: dict[int, int] = {}  # period end minute (45, 90, 105, 120) -> minutes announced
     for e in events_raw:
         etype = e.get("type")
+        if etype == "AddedTime":
+            end, mins = _int(e.get("time")), _int(e.get("minutesAddedInput"))
+            if end in (45, 90, 105, 120) and mins is not None and 0 <= mins <= 30:
+                added_board[end] = mins
+            continue
         if e.get("isPenaltyShootoutEvent") or etype not in ("Goal", "Card", "MissedPenalty", "Substitution"):
             continue
         minute = _int(e.get("time")) or 0
@@ -287,7 +293,9 @@ def parse_match(data: dict, competition_id: int, season: str, fixture: dict | No
                 "kickoff": kickoff, "home_team_id": home_id, "away_team_id": away_id,
                 "home_score": hs, "away_score": as_, "decided_by": decided_by,
                 "home_pens": hp, "away_pens": ap, "aggregate": status.get("aggregatedStr"),
-                "detail_level": detail}
+                "detail_level": detail,
+                "added_h1": added_board.get(45), "added_h2": added_board.get(90),
+                "added_et1": added_board.get(105), "added_et2": added_board.get(120)}
     for ev in pm.events:
         ev["match_id"] = mid
 

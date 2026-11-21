@@ -47,6 +47,16 @@ def test_penalty_shootout_kicks_are_not_goals():
     assert team_row(pm, "Paris Saint-Germain")["shootout_won"] is True
 
 
+def test_stoppage_time_board_is_stored_per_half():
+    pm = parse_match(cached(4193889), 47, "2023/2024")  # Man City 5-1 Wolves: "+4 minutes added" both halves
+    m = pm.match
+    assert (m["added_h1"], m["added_h2"], m["added_et1"], m["added_et2"]) == (4, 4, None, None)
+    # the board entries are not events
+    assert all(e["type"] != "AddedTime" for e in pm.events)
+    et = parse_match(cached(4723905), 42, "2024/2025").match  # PSV 3-1 Juventus aet
+    assert (et["added_h1"], et["added_h2"], et["added_et1"], et["added_et2"]) == (2, 7, 2, 3)
+
+
 def test_extra_time_minutes_run_to_120():
     pm = parse_match(cached(4723905), 42, "2024/2025", use_fotmob_minutes=False)  # PSV 3-1 Juventus aet
     assert pm.match["decided_by"] == "extra_time"

@@ -47,4 +47,45 @@ export const LEAGUE: Scenario[] = [
     inputs: { competition, n: { kind: "number", label: "games", min: 2, max: 40, default: 10 } },
     relax: "n", needs: "results",
   },
+  {
+    id: "league_team_lost_run",
+    scope: "league", category: "losses", subject: "team", who, shape: "run",
+    title: "Last time a {competition} team lost {n} games in a row",
+    condition: { field: "result", op: "=", value: "L" },
+    run: { length: { input: "n" } },
+    inputs: { competition, n: { kind: "number", label: "games", min: 2, max: 30, default: 8 } },
+    relax: "n", needs: "results",
+  },
+  {
+    id: "league_team_unbeaten_run",
+    scope: "league", category: "results", subject: "team", who, shape: "run",
+    title: "Last time a {competition} team went {n} games unbeaten",
+    condition: { field: "result", op: "!=", value: "L" },
+    run: { length: { input: "n" } },
+    inputs: { competition, n: { kind: "number", label: "games", min: 2, max: 60, default: 25 } },
+    relax: "n", needs: "results",
+  },
+  {
+    id: "league_goalless",
+    scope: "league", category: "results", subject: "team", who, shape: "single",
+    title: "Last time a {competition} game ended 0–0",
+    // one row per match: the home side's
+    condition: { all: [{ field: "total_goals", op: "=", value: 0 }, { field: "is_home", op: "=", value: true }] },
+    inputs: { competition }, needs: "results",
+  },
+  {
+    id: "league_shootout",
+    scope: "league", category: "results", subject: "team", who, shape: "single",
+    title: "Last time a {competition} game went to penalties",
+    // one row per match: the shootout winner's
+    condition: { field: "shootout_won", op: "=", value: true },
+    inputs: { competition }, needs: "results",
+  },
+  {
+    id: "league_leader_lost",
+    scope: "league", category: "losses", subject: "team", who, shape: "single",
+    title: "Last time the {competition} leader lost",
+    condition: { all: [{ field: "result", op: "=", value: "L" }, { field: "was_league_leader", op: "=", value: true }] },
+    inputs: { competition }, needs: "results",
+  },
 ];

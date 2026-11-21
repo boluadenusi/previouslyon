@@ -1,0 +1,9 @@
+{
+  "name": "previouslyon",
+  "private": true,
+  "workspaces": ["engine", "web"],
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "test": "npm test -w engine && npm test -w web"
+  }
+}

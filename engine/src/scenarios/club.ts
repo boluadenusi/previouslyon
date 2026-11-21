@@ -1,6 +1,7 @@
 import type { Scenario } from "../types.ts";
 
 const club = { kind: "club", label: "club" } as const;
+const opponent = { kind: "club", label: "opponent" } as const;
 const who = { input: "club", column: "team_id" } as const;
 const games = (def: number, max = 30) => ({ kind: "number", label: "games", min: 2, max, default: def }) as const;
 
@@ -138,5 +139,95 @@ export const CLUB: Scenario[] = [
     condition: { field: "goals", op: ">=", value: { input: "n" } },
     inputs: { club, n: { kind: "number", label: "goals", min: 2, max: 7, default: 3 } },
     relax: "n", needs: "goals",
+  },
+  // ---- head to head ----
+  {
+    id: "club_beat",
+    scope: "club", category: "results", subject: "team", who, shape: "single",
+    title: "Last time {club} beat {opponent}",
+    condition: { all: [{ field: "result", op: "=", value: "W" }, { field: "opponent_id", op: "=", value: { input: "opponent" } }] },
+    inputs: { club, opponent }, needs: "results",
+  },
+  {
+    id: "club_lost_to",
+    scope: "club", category: "losses", subject: "team", who, shape: "single",
+    title: "Last time {club} lost to {opponent}",
+    condition: { all: [{ field: "result", op: "=", value: "L" }, { field: "opponent_id", op: "=", value: { input: "opponent" } }] },
+    inputs: { club, opponent }, needs: "results",
+  },
+  {
+    id: "club_drew_with",
+    scope: "club", category: "results", subject: "team", who, shape: "single",
+    title: "Last time {club} drew with {opponent}",
+    condition: { all: [{ field: "result", op: "=", value: "D" }, { field: "opponent_id", op: "=", value: { input: "opponent" } }] },
+    inputs: { club, opponent }, needs: "results",
+  },
+  // ---- draws, shootouts ----
+  {
+    id: "club_draw_run",
+    scope: "club", category: "results", subject: "team", who, shape: "run",
+    title: "Last time {club} drew {n} games in a row",
+    condition: { field: "result", op: "=", value: "D" },
+    run: { length: { input: "n" } },
+    inputs: { club, n: games(3, 10) }, relax: "n", needs: "results",
+  },
+  {
+    id: "club_no_draw_run",
+    scope: "club", category: "results", subject: "team", who, shape: "run",
+    title: "Last time {club} went {n} games without a draw",
+    condition: { field: "result", op: "!=", value: "D" },
+    run: { length: { input: "n" } },
+    inputs: { club, n: games(15, 60) }, relax: "n", needs: "results",
+  },
+  {
+    id: "club_goalless_draw",
+    scope: "club", category: "results", subject: "team", who, shape: "single",
+    title: "Last time {club} drew 0–0",
+    condition: { field: "total_goals", op: "=", value: 0 },
+    inputs: { club }, needs: "results",
+  },
+  {
+    id: "club_shootout_won",
+    scope: "club", category: "results", subject: "team", who, shape: "single",
+    title: "Last time {club} won a penalty shootout",
+    condition: { field: "shootout_won", op: "=", value: true },
+    inputs: { club }, needs: "results",
+  },
+  {
+    id: "club_shootout_lost",
+    scope: "club", category: "losses", subject: "team", who, shape: "single",
+    title: "Last time {club} lost a penalty shootout",
+    condition: { field: "shootout_lost", op: "=", value: true },
+    inputs: { club }, needs: "results",
+  },
+  // ---- from the goal timeline ----
+  {
+    id: "club_comeback_win",
+    scope: "club", category: "results", subject: "team", who, shape: "single",
+    title: "Last time {club} came from behind to win",
+    condition: { all: [{ field: "result", op: "=", value: "W" }, { field: "trailed", op: "=", value: true }] },
+    inputs: { club }, needs: "goals",
+  },
+  {
+    id: "club_comeback_win_run",
+    scope: "club", category: "results", subject: "team", who, shape: "run",
+    title: "Last time {club} came from behind to win {n} games in a row",
+    condition: { all: [{ field: "result", op: "=", value: "W" }, { field: "trailed", op: "=", value: true }] },
+    run: { length: { input: "n" } },
+    inputs: { club, n: games(2, 6) }, relax: "n", needs: "goals",
+  },
+  {
+    id: "club_blew_lead",
+    scope: "club", category: "losses", subject: "team", who, shape: "single",
+    title: "Last time {club} lost after leading",
+    condition: { all: [{ field: "result", op: "=", value: "L" }, { field: "led", op: "=", value: true }] },
+    inputs: { club }, needs: "goals",
+  },
+  {
+    id: "club_late_winner",
+    scope: "club", category: "goals", subject: "team", who, shape: "single",
+    title: "Last time {club} scored a winner in the 90th minute or later",
+    condition: { field: "late_winner", op: "=", value: true },
+    inputs: { club }, needs: "goals",
   },
 ];

@@ -47,6 +47,10 @@ CREATE TABLE matches (
     away_pens       smallint,
     aggregate       text,                       -- two-legged ties, e.g. '4 - 3'
     detail_level    text NOT NULL CHECK (detail_level IN ('full', 'events', 'score')),
+    added_h1        smallint,                   -- stoppage minutes announced on the board, per period
+    added_h2        smallint,                   -- (FotMob "AddedTime"; NULL when not reported; play
+    added_et1       smallint,                   --  can run past the board, so a minimum)
+    added_et2       smallint,
     fetched_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX matches_kickoff ON matches (kickoff);

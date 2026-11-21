@@ -12,10 +12,13 @@ import pytest
 from previouslyon import cli
 from previouslyon.competitions import BY_ID
 from previouslyon.fetch import Blocked, FotMob
-from previouslyon.load import apply_migrations
+from previouslyon.load import apply_migrations, infer_coaches
 
 
 class FakeConn:
+    def execute(self, *_):  # "which matches are already saved": none
+        return types.SimpleNamespace(fetchall=lambda: [])
+
     def transaction(self):
         return contextlib.nullcontext()
 
@@ -55,6 +58,17 @@ def test_run_stops_at_once_when_blocked():
     with pytest.raises(Blocked):
         cli.load_matches(FakeConn(), fm, ARGS, [BY_ID[47]], 2020, Counter())
     assert fm.calls == 1
+
+
+def test_rerun_skips_matches_already_saved():
+    fm = FakeFotMob(ValueError("should not be fetched"), n_matches=30)
+
+    class SavedConn(FakeConn):
+        def execute(self, *_):
+            return types.SimpleNamespace(fetchall=lambda: [(i,) for i in range(30)])
+
+    cli.load_matches(SavedConn(), fm, ARGS, [BY_ID[47]], 2020, Counter())
+    assert fm.calls == 0
 
 
 def test_fetcher_raises_blocked_on_403_without_retrying(tmp_path, monkeypatch):
@@ -108,3 +122,15 @@ def test_failed_migration_is_not_recorded(scratch_db, tmp_path):
             apply_migrations(conn, tmp_path)
         conn.rollback()
         assert conn.execute("SELECT count(*) FROM schema_migrations").fetchone() == (0,)
+
+
+def test_coach_inferred_across_a_summer_break_but_not_across_a_change(scratch_db):
+    with psycopg.connect(scratch_db) as conn:
+        conn.execute("""CREATE TABLE team_matches (match_id int, team_id int, kickoff timestamptz,
+                                                   coach_id int, coach_source text)""")
+        conn.execute("""INSERT INTO team_matches VALUES
+            (1, 10, '2026-05-20', 7, 'fotmob'),  (2, 10, '2026-08-22', NULL, NULL), (3, 10, '2026-08-29', 7, 'fotmob'),
+            (4, 20, '2026-05-20', 8, 'fotmob'),  (5, 20, '2026-08-22', NULL, NULL), (6, 20, '2026-08-29', 9, 'fotmob')""")
+        assert infer_coaches(conn) == 1
+        rows = dict(conn.execute("SELECT match_id, coach_id FROM team_matches WHERE match_id IN (2, 5)").fetchall())
+        assert rows == {2: 7, 5: None}  # same coach either side of the summer: filled; new coach: left empty

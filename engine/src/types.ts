@@ -100,6 +100,8 @@ export interface MatchSummary {
   decidedBy: string;
   homePens: number | null;
   awayPens: number | null;
+  /** Result for the occurrence's club (a player's club, a manager's club) on the day. */
+  result?: "W" | "D" | "L";
 }
 
 export interface Occurrence {
@@ -112,6 +114,8 @@ export interface Occurrence {
   value?: number;
   ongoing: boolean;
   matches: MatchSummary[];
+  /** run: the next game in the sequence, the one that broke the run (null if ongoing or data ends). */
+  endedBy: MatchSummary | null;
 }
 
 export interface Answer {
@@ -124,6 +128,8 @@ export interface Answer {
   gapDays: number | null;
   /** A few more recent occurrences after latest and previous. */
   earlier: Occurrence[];
+  /** run scenarios: the longest run in our data under the same filters. */
+  longest: Occurrence | null;
   /** Same question with the relax input lowered by one. */
   close: { question: string; latest: Occurrence | null } | null;
   /** Earliest match the answer could have used, e.g. "Aug 2016". */

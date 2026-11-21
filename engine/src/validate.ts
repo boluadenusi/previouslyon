@@ -30,6 +30,10 @@ export function validateScenario(s: Scenario): void {
       const f = fields[leaf.field];
       if (!f) return errs.push(`condition: unknown ${s.subject} field '${leaf.field}'`);
       ref(leaf.value, `condition on ${leaf.field}`, f.type === "number");
+      if (f.type === "id") {
+        const inp = typeof leaf.value === "object" ? s.inputs[leaf.value.input] : undefined;
+        if (!inp || inp.kind === "number" || leaf.op !== "=") errs.push(`condition on ${leaf.field}: compare with '=' to an entity input`);
+      }
       if (f.type === "result" && typeof leaf.value === "string" && !["W", "D", "L"].includes(leaf.value))
         errs.push(`condition on ${leaf.field}: result must be W, D or L`);
       if (f.type === "result" && !["=", "!="].includes(leaf.op)) errs.push(`condition on ${leaf.field}: use = or !=`);

@@ -15,6 +15,23 @@ interface Row {
   ongoing: boolean;
   match_ids: string[];
   value: number | null;
+  ended_by: string | null;
+}
+
+// Result on the day for the occurrence's own club: the club itself, the player's club, or the manager's club.
+const SIDE_SQL = {
+  team_id: `SELECT match_id, team_id AS e, result FROM team_matches WHERE match_id = ANY($1) AND team_id = ANY($2)`,
+  coach_id: `SELECT match_id, coach_id AS e, result FROM team_matches WHERE match_id = ANY($1) AND coach_id = ANY($2)`,
+  player_id: `SELECT pm.match_id, pm.player_id AS e, tm.result FROM player_matches pm
+              JOIN team_matches tm ON tm.match_id = pm.match_id AND tm.team_id = pm.team_id
+              WHERE pm.match_id = ANY($1) AND pm.player_id = ANY($2)`,
+} as const;
+
+async function sideResults(client: pg.Pool, s: Scenario, matchIds: number[], entityIds: number[]): Promise<Map<string, MatchSummary["result"]>> {
+  if (!matchIds.length) return new Map();
+  const res = await client.query<{ match_id: string; e: number; result: MatchSummary["result"] }>(
+    SIDE_SQL[partitionOf(s)], [matchIds, entityIds]);
+  return new Map(res.rows.map((r) => [`${r.e}:${r.match_id}`, r.result]));
 }
 
 export function getScenario(id: string): Scenario {
@@ -67,8 +84,16 @@ async function matchSummaries(client: pg.Pool, ids: number[]): Promise<Map<numbe
 }
 
 async function occurrences(client: pg.Pool, s: Scenario, rows: Row[]): Promise<Occurrence[]> {
-  const nm = await names(client, s, [...new Set(rows.map((r) => r.entity_id))]);
-  const ms = await matchSummaries(client, [...new Set(rows.flatMap((r) => r.match_ids.map(Number)))]);
+  const entities = [...new Set(rows.map((r) => r.entity_id))];
+  const matchIds = [...new Set(rows.flatMap((r) => [...r.match_ids, ...(r.ended_by ? [r.ended_by] : [])].map(Number)))];
+  const [nm, ms, side] = await Promise.all([
+    names(client, s, entities), matchSummaries(client, matchIds), sideResults(client, s, matchIds, entities),
+  ]);
+  // a copy per occurrence: the same match can be a W for one entity and an L for another
+  const withResult = (e: number, id: string | number): MatchSummary | null => {
+    const m = ms.get(Number(id));
+    return m ? { ...m, result: side.get(`${e}:${id}`) } : null;
+  };
   return rows.map((r) => ({
     entity: { id: r.entity_id, name: nm.get(r.entity_id) ?? `#${r.entity_id}` },
     start: r.start.toISOString(),
@@ -76,7 +101,8 @@ async function occurrences(client: pg.Pool, s: Scenario, rows: Row[]): Promise<O
     length: r.length,
     value: r.value ?? undefined,
     ongoing: r.ongoing,
-    matches: r.match_ids.map((id) => ms.get(Number(id))!).filter(Boolean),
+    matches: r.match_ids.map((id) => withResult(r.entity_id, id)).filter((m) => m !== null),
+    endedBy: r.ended_by ? withResult(r.entity_id, r.ended_by) : null,
   }));
 }
 
@@ -109,8 +135,9 @@ function monthYear(d: Date): string {
   return d.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-async function run(client: pg.Pool, s: Scenario, inputs: Record<string, number>, f: Filters, limit: number): Promise<Occurrence[]> {
-  const q = buildQuery(s, inputs, f, limit);
+async function run(client: pg.Pool, s: Scenario, inputs: Record<string, number>, f: Filters, limit: number,
+                   order: "recent" | "longest" = "recent"): Promise<Occurrence[]> {
+  const q = buildQuery(s, inputs, f, limit, order);
   const res = await client.query<Row>(q.text, q.values);
   return occurrences(client, s, distinct(res.rows, s.shape).slice(0, limit));
 }
@@ -123,8 +150,11 @@ export async function ask(req: Ask): Promise<Answer> {
   const f: Filters = { ...(req.filters ?? {}) };
   if (s.who.column === "competition_id") f.competition = inputs[s.who.input]!; // league scope: stay in that competition
 
-  const [occ, question, coverage, excluded] = await Promise.all([
-    run(client, s, inputs, f, 5),
+  // longest run of any length under the same filters (for "record" and "longest since 2016")
+  const lengthInput = s.shape === "run" && typeof s.run!.length === "object" ? s.run!.length.input : null;
+  const [occ, longest, question, coverage, excluded] = await Promise.all([
+    run(client, s, inputs, f, 12), // latest, previous and up to 10 earlier: enough for the timeline
+    lengthInput ? run(client, s, { ...inputs, [lengthInput]: 1 }, f, 1, "longest").then((r) => r[0] ?? null) : null,
     renderQuestion(client, s, inputs, f),
     (async () => {
       const q = buildCoverageQuery(s, inputs, f);
@@ -162,6 +192,7 @@ export async function ask(req: Ask): Promise<Answer> {
     previous,
     gapDays: gap,
     earlier,
+    longest,
     close,
     coverageFrom: coverage ? monthYear(coverage) : null,
     dataNote: excluded > 0

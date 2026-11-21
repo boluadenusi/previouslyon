@@ -43,3 +43,11 @@ export async function search(kind: EntityKind, q: string, limit = 10): Promise<E
   const res = await db().query<EntityHit>(SQL[kind], [term, Math.min(Math.max(limit, 1), 50)]);
   return res.rows;
 }
+
+const NAME_TABLE: Record<EntityKind, string> = { player: "players", club: "teams", coach: "coaches", competition: "competitions" };
+
+/** Name for an id (to show a saved question's picks again), or null if unknown. */
+export async function entityName(kind: EntityKind, id: number): Promise<string | null> {
+  const res = await db().query<{ name: string }>(`SELECT name FROM ${NAME_TABLE[kind]} WHERE id = $1`, [id]);
+  return res.rows[0]?.name ?? null;
+}

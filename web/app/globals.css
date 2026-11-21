@@ -1,0 +1,301 @@
+@import "tailwindcss";
+
+/* Palette: palletism "halftone press", blue hour label (dark) scheme.
+   Restyle the site by changing these tokens only. */
+:root {
+  --bg: #14243a;
+  --surface: #21344d;
+  --text: #f5f0e6;
+  --muted: #b5c0cf;
+  --line: #3c5069;
+  --accent: #ff7f89;
+  --on-accent: #14243a;
+  --flap: #0d1828;
+  /* result chips: always shown with a W/D/L letter, never colour alone */
+  --win: #8fd3b6;
+  --draw: #b5c0cf;
+  --loss: #ff7f89;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-flap: var(--flap);
+  --color-win: var(--win);
+  --color-draw: var(--draw);
+  --color-loss: var(--loss);
+  /* shadcn names used by the beUI components, mapped onto our palette */
+  --color-foreground: var(--text);
+  --color-background: var(--bg);
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--line);
+  --color-ring: var(--accent);
+  --color-card: var(--surface);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--on-accent);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --animate-marquee: marquee linear infinite;
+  --font-display: "Oswald Variable", "Arial Narrow", sans-serif;
+  --font-body: "Source Serif 4 Variable", Georgia, serif;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 { text-wrap: balance; }
+p, li, dd { text-wrap: pretty; } /* no single orphaned word on the last line */
+
+/* numbers line up in tables and counters */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- page layout (good-css) ----
+   Content grid: every page's container. Children default to the content column;
+   .breakout is wider. Replaces a centred max-width wrapper. */
+.content-grid {
+  --gutter: clamp(1rem, 4vw, 2rem);
+  --content: 72rem;
+  --breakout: 80rem;
+  display: grid;
+  grid-template-columns:
+    [full-width-start] minmax(var(--gutter), 1fr)
+    [breakout-start] minmax(0, calc((var(--breakout) - var(--content)) / 2))
+    [content-start] min(100% - var(--gutter) * 2, var(--content)) [content-end]
+    minmax(0, calc((var(--breakout) - var(--content)) / 2)) [breakout-end]
+    minmax(var(--gutter), 1fr) [full-width-end];
+}
+.content-grid > * { grid-column: content; }
+.content-grid > .breakout { grid-column: breakout; }
+
+/* Main column + side column that wraps under it when there's no room: no breakpoints. */
+.with-sidebar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2rem 3rem;
+}
+.with-sidebar > .side {
+  flex-basis: 22rem;
+  flex-grow: 1;
+  min-inline-size: 0; /* long unbreakable content wraps or clips inside; it never widens the page */
+}
+.with-sidebar > .main {
+  flex-basis: 0;
+  flex-grow: 999;
+  min-inline-size: 55%;
+}
+/* the side column sticks under the header while the main column scrolls */
+.with-sidebar > .side.sticky-side {
+  align-self: start;
+  position: sticky;
+  inset-block-start: 6rem;
+}
+
+/* ---- logo (components/Logo.tsx): the full wordmark where it fits, the rewind tile alone on narrow phones ---- */
+.logo-mark { display: block; block-size: 1.75rem; inline-size: auto; }
+@media (min-width: 40rem) { .logo-mark { block-size: 2rem; } }
+@media (max-width: 32rem) { .logo-words { display: none; } } /* wordmark + links need ~460px */
+
+/* ---- How it works demo: the run being counted gets an accent outline ---- */
+.demo-sq[data-run] { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- press feedback (make-interfaces-feel-better: scale 0.96) ---- */
+.press { transition-property: scale; transition-duration: 200ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+.press:active { scale: 0.96; }
+@media (prefers-reduced-motion: reduce) { .press { transition: none; } .press:active { scale: none; } }
+
+/* ---- 3D split-flap (hero board) ----
+   Each character is two halves; on a change the old top leaf falls (rotateX 0 to -90 about its
+   bottom edge), then the new bottom leaf swings down (90 to 0 about its top edge). Flat two-tone
+   halves, depth from perspective only. */
+.sf {
+  position: relative;
+  display: inline-block;
+  inline-size: 0.74em;
+  block-size: 1.12em;
+  perspective: 3.5em;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.sf-half {
+  position: absolute;
+  inset-inline: 0;
+  block-size: 50%;
+  overflow: clip;
+  backface-visibility: hidden;
+  border-radius: 0.06em;
+}
+.sf-half > span {
+  position: absolute;
+  inset-inline: 0;
+  block-size: 1.12em;
+  display: grid;
+  place-items: center;
+}
+.sf-top { inset-block-start: 0; background: #2a4262; border-block-end: 0.02em solid var(--bg); }
+.sf-bottom { inset-block-end: 0; background: var(--surface); }
+.sf-bottom > span { inset-block-start: -0.56em; }
+.sf-leaf-top {
+  transform-origin: 50% 100%;
+  animation: sf-fall 200ms cubic-bezier(0.55, 0, 1, 0.45) both;
+}
+.sf-leaf-bottom {
+  transform-origin: 50% 0;
+  animation: sf-land 220ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+}
+.sf-hold { animation: sf-hold 420ms steps(1, end) both; }
+@keyframes sf-fall { from { transform: rotateX(0deg); } to { transform: rotateX(-90deg); } }
+@keyframes sf-land { from { transform: rotateX(90deg); } to { transform: rotateX(0deg); } }
+@keyframes sf-hold { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sf-leaf-top, .sf-leaf-bottom, .sf-hold { display: none; }
+}
+
+/* ---- floodlight over the hero board (components/Floodlight.tsx) ----
+   The pylon stands at the right edge; --head-x/--head-y is the lamp bank's centre measured from the
+   top-right corner, so the beam starts at the lamps. Behind the content (z-index -1 in an isolated card). */
+.floodlight {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  --head-x: 82px; /* mast inset 12px + lamp centre 70px */
+  --head-y: 56px; /* inset 12px + 44px */
+  --light: oklch(0.97 0.04 88);
+  --at: calc(100% - var(--head-x)) var(--head-y);
+}
+.floodlight-mast {
+  position: absolute;
+  inset-block-start: 12px; /* clear of the card's edge and corner */
+  inset-inline-end: 12px;
+  transform-origin: top right;
+}
+/* smaller pylon on narrow boards, so it doesn't crowd the digits */
+@media (max-width: 40rem) {
+  .floodlight { --head-x: 64.5px; --head-y: 45px; } /* 12 + 0.75 × 70, 12 + 0.75 × 44 */
+  .floodlight-mast { scale: 0.75; }
+}
+.floodlight-beam {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+  background:
+    /* glare halo around the lamps */
+    radial-gradient(circle at var(--at), color-mix(in oklch, var(--light) 38%, transparent) 0, transparent 6rem),
+    /* bright core, aimed left across the board at the flaps */
+    conic-gradient(from 238deg at var(--at),
+      transparent 0deg, color-mix(in oklch, var(--light) 8%, transparent) 8deg,
+      color-mix(in oklch, var(--light) 14%, transparent) 18deg,
+      color-mix(in oklch, var(--light) 8%, transparent) 30deg, transparent 40deg, transparent),
+    /* wide, faint spill around it */
+    conic-gradient(from 215deg at var(--at),
+      transparent 0deg, color-mix(in oklch, var(--light) 4%, transparent) 20deg,
+      color-mix(in oklch, var(--light) 4%, transparent) 70deg, transparent 90deg, transparent),
+    /* where it lands: on the flap board */
+    radial-gradient(ellipse 40% 22% at 24% 26%, color-mix(in oklch, var(--light) 10%, transparent), transparent 75%);
+  /* the light weakens with distance from the lamps */
+  mask-image: radial-gradient(circle at var(--at), black 0, black 16rem, rgb(0 0 0 / 0.7) 40rem, transparent 70rem);
+}
+/* the flaps catch the light: a sheen on the side facing the pylon, and a shadow thrown away from it */
+.floodlit .sf { filter: drop-shadow(-0.05em 0.07em 0.04em rgb(0 0 0 / 0.55)); }
+.floodlit .sf::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 0.06em;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background:
+    linear-gradient(to left, color-mix(in oklch, var(--light) 20%, transparent), transparent 60%),
+    linear-gradient(to bottom, color-mix(in oklch, var(--light) 10%, transparent), transparent 45%);
+}
+/* haze: the beam catches drifting mist, very faintly */
+@media (prefers-reduced-motion: no-preference) {
+  .floodlight { animation: floodlight-on 1.2s steps(1, end) 300ms both; }
+  .floodlight-beam { animation: floodlight-breathe 6s ease-in-out 1.5s infinite alternate; }
+}
+/* stadium lights strike up with a couple of flickers */
+@keyframes floodlight-on {
+  0% { opacity: 0; } 15% { opacity: 0.6; } 25% { opacity: 0.1; } 40% { opacity: 0.9; } 50% { opacity: 0.4; } 65% { opacity: 1; }
+}
+@keyframes floodlight-breathe { from { opacity: 1; } to { opacity: 0.82; } }
+
+/* ---- beUI marquee track: moves one copy's width plus the gap, then loops ---- */
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-100% - var(--gap))); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee { animation: none; }
+}
+
+/* ---- scoreboard: split-flap characters ---- */
+.flap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  min-width: 0.78em;
+  padding: 0.06em 0.12em;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--flap);
+  font-family: var(--font-display);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transform-origin: 50% 50%;
+  animation: flap-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.flap::after { /* the hinge line across the middle */
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid var(--bg);
+}
+@keyframes flap-in {
+  0% { transform: rotateX(-90deg); opacity: 0; }
+  60% { transform: rotateX(12deg); opacity: 1; }
+  100% { transform: rotateX(0); }
+}
+
+/* ---- form strip squares fill in one by one ---- */
+.form-sq { animation: sq-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes sq-in {
+  from { transform: scale(0.4); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* ---- the stamp lands last, with a small thump ---- */
+.stamp {
+  transform: rotate(var(--tilt));
+  animation: stamp-in 380ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+@keyframes stamp-in {
+  0% { transform: rotate(var(--tilt)) scale(2.2); opacity: 0; }
+  100% { transform: rotate(var(--tilt)) scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flap, .form-sq, .stamp { animation: none; }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

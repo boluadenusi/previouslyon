@@ -34,6 +34,16 @@ describe("scenario validation", () => {
     expect(() => validateScenario({ ...base, who: { input: "club", column: "player_id" } })).toThrow(/team_id/);
   });
 
+  it("an id field only compares, with '=', to an entity input", () => {
+    const vs = (value: number | { input: string }, op: "=" | ">=" = "=") =>
+      validateScenario({ ...base, shape: "single", run: undefined, title: "Last time {club} beat {opp}",
+        inputs: { club: base.inputs.club!, opp: { kind: "club", label: "opponent" } },
+        condition: { all: [{ field: "opponent_id", op, value }, { field: "result", op: "=", value: "W" }] } });
+    expect(() => vs({ input: "opp" })).not.toThrow();
+    expect(() => vs(8650)).toThrow(/entity input/);
+    expect(() => vs({ input: "opp" }, ">=")).toThrow(/entity input/);
+  });
+
   it("rejects an invalid result value", () => {
     expect(() => validateScenario({ ...base, condition: { field: "result", op: "=", value: "win" } })).toThrow(/W, D or L/);
   });

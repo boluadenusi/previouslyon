@@ -32,7 +32,7 @@ function condSql(c: Cond, fields: Record<string, Field>, inputs: Record<string, 
   const f = fields[c.field]!;
   const op = c.op === "!=" ? "<>" : c.op;
   const v = resolveValue(c.value, inputs);
-  const cast = f.type === "number" ? "::int" : f.type === "boolean" ? "::boolean" : "::text";
+  const cast = f.type === "number" || f.type === "id" ? "::int" : f.type === "boolean" ? "::boolean" : "::text";
   return `(${f.sql} ${op} ${p.add(v)}${cast})`;
 }
 
@@ -150,6 +150,39 @@ function dataLatestSql(f: Filters, p: Params): string {
   return `(SELECT max(kickoff) FROM matches${f.asOf ? ` WHERE kickoff < ${p.add(f.asOf.toISOString())}` : ""})`;
 }
 
+// ---------------------------------------------------------------------------
+// Coverage: we only have every match of a club in seasons it spent in one of our
+// five leagues. Outside those (e.g. after relegation) we only see the odd cup tie
+// against a top-flight club, so those games can't join or extend a run, and a run
+// can't jump over seasons we don't have.
+// ---------------------------------------------------------------------------
+
+/** True when `team` played in one of our leagues in this match's season (aliases m, c). */
+function coveredSql(team: string): string {
+  return `(c.kind = 'league' OR EXISTS (
+            SELECT 1 FROM team_matches lx JOIN matches lm ON lm.id = lx.match_id
+            JOIN competitions lc ON lc.id = lx.competition_id
+            WHERE lx.team_id = ${team} AND lm.season = m.season AND lc.kind = 'league'))`;
+}
+
+/**
+ * Wraps a base CTE (with entity_id, kickoff, match_id, season_start, covered) and adds
+ * `segment`: it goes up at every uncovered match and every jump of more than one season.
+ * Runs and windows are computed within one segment.
+ * shortcut: a manager (or player) who leaves mid-season for a club outside our leagues and
+ * returns the next season isn't split: neither check sees the spell in between. Rare; fix
+ * with a "days since previous match" break if it ever shows up in answers.
+ */
+function segmentsSql(order: string): string {
+  return `b1 AS (
+            SELECT *, lag(season_start) OVER (PARTITION BY entity_id ${order}) AS prev_season FROM base
+          ), segs AS (
+            SELECT *, sum(CASE WHEN NOT covered OR season_start - prev_season > 1 THEN 1 ELSE 0 END)
+                        OVER (PARTITION BY entity_id ${order}) AS segment
+            FROM b1
+          )`;
+}
+
 function intInput(v: Value, inputs: Record<string, number>): number {
   const n = Number(resolveValue(v, inputs));
   if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error(`bad integer ${n}`);
@@ -160,8 +193,12 @@ function intInput(v: Value, inputs: Record<string, number>): number {
 // Queries
 // ---------------------------------------------------------------------------
 
-/** Main query. Rows: entity_id, length, start, end, ongoing, match_ids, value */
-export function buildQuery(s: Scenario, inputs: Record<string, number>, f: Filters, limit: number): Query {
+/**
+ * Main query. Rows: entity_id, length, start, end, ongoing, match_ids, value, ended_by.
+ * order "longest" (runs only) returns the longest runs instead of the most recent.
+ */
+export function buildQuery(s: Scenario, inputs: Record<string, number>, f: Filters, limit: number,
+                           order: "recent" | "longest" = "recent"): Query {
   const p = new Params();
   const fields = fieldsFor(s.subject);
   const part = partitionOf(s);
@@ -173,7 +210,7 @@ export function buildQuery(s: Scenario, inputs: Record<string, number>, f: Filte
     const cond = condSql(s.condition!, fields, inputs, p);
     return {
       text: `SELECT r.${part} AS entity_id, 1 AS length, r.kickoff AS start, r.kickoff AS "end", false AS ongoing,
-                    ARRAY[r.match_id] AS match_ids, ${measure ? measure.sql : "NULL"}::int AS value
+                    ARRAY[r.match_id] AS match_ids, ${measure ? measure.sql : "NULL"}::int AS value, NULL::bigint AS ended_by
              ${from} AND ${cond}
              ORDER BY r.kickoff DESC, r.match_id DESC LIMIT ${p.add(limit)}`,
       values: p.values,
@@ -188,27 +225,35 @@ export function buildQuery(s: Scenario, inputs: Record<string, number>, f: Filte
     const cond = condSql(s.condition!, fields, inputs, p);
     const len = p.add(intInput(s.run!.length, inputs));
     const cols = clubSeq
-      ? `tm.match_id, tm.kickoff, ${p.add(inputs[s.who.input])}::int AS entity_id, (tm.kickoff = cl.last) AS at_club_latest`
-      : `r.match_id, r.kickoff, r.${part} AS entity_id, true AS at_club_latest`;
+      ? `tm.match_id, tm.kickoff, ${p.add(inputs[s.who.input])}::int AS entity_id, (tm.kickoff = cl.last) AS at_club_latest,
+         ${coveredSql("tm.team_id")} AS covered`
+      : `r.match_id, r.kickoff, r.${part} AS entity_id, true AS at_club_latest, ${coveredSql("r.team_id")} AS covered`;
     // Ongoing = the run reaches the entity's last match AND that match is recent. Without the
     // second part a relegated club or departed player would be "on a run" forever.
     const recent = `${dataLatestSql(f, p)} - interval '${ONGOING_WINDOW_DAYS} days'`;
     return {
       text: `WITH base AS (
-               SELECT ${cols}, coalesce(${cond}, false) AS ok ${from}
-             ), seq AS (
+               SELECT ${cols}, left(m.season, 4)::int AS season_start, coalesce(${cond}, false) AS ok ${from}
+             ), ${segmentsSql(seqOrder)}, seq AS (
                SELECT *, row_number() OVER (PARTITION BY entity_id ${seqOrder}) AS rn,
                          count(*) OVER (PARTITION BY entity_id) AS total,
                          max(kickoff) OVER (PARTITION BY entity_id) AS entity_last
-               FROM base
+               FROM segs
              ), isl AS (
-               SELECT *, rn - row_number() OVER (PARTITION BY entity_id ${seqOrder}) AS grp FROM seq WHERE ok
+               SELECT *, rn - row_number() OVER (PARTITION BY entity_id, segment ${seqOrder}) AS grp
+               FROM seq WHERE ok AND covered
              )
-             SELECT entity_id, count(*)::int AS length, min(kickoff) AS start, max(kickoff) AS "end",
-                    (bool_or(rn = total AND at_club_latest) AND max(entity_last) >= ${recent}) AS ongoing,
-                    array_agg(match_id ${seqOrder}) AS match_ids, NULL::int AS value
-             FROM isl GROUP BY entity_id, grp HAVING count(*) >= ${len}::int
-             ORDER BY max(kickoff) DESC LIMIT ${p.add(limit)}`,
+             , runs AS (
+               SELECT entity_id, segment, count(*)::int AS length, min(kickoff) AS start, max(kickoff) AS "end", max(rn) AS last_rn,
+                      (bool_or(rn = total AND at_club_latest) AND max(entity_last) >= ${recent}) AS ongoing,
+                      array_agg(match_id ${seqOrder}) AS match_ids
+               FROM isl GROUP BY entity_id, segment, grp HAVING count(*) >= ${len}::int
+             )
+             -- ended_by: the next game in the same segment (a data gap doesn't count as "breaking" a run)
+             SELECT r.entity_id, r.length, r.start, r."end", r.ongoing, r.match_ids, NULL::int AS value, nx.match_id AS ended_by
+             FROM runs r LEFT JOIN seq nx ON nx.entity_id = r.entity_id AND nx.rn = r.last_rn + 1
+                                         AND nx.segment = r.segment AND nx.covered
+             ORDER BY ${order === "longest" ? `r.length DESC, r."end" DESC` : `r."end" DESC`} LIMIT ${p.add(limit)}`,
       values: p.values,
     };
   }
@@ -221,13 +266,16 @@ export function buildQuery(s: Scenario, inputs: Record<string, number>, f: Filte
   const atLeast = p.add(intInput(w.atLeast, inputs));
   return {
     text: `WITH base AS (
-             SELECT r.match_id, r.kickoff, r.${part} AS entity_id, ${fields[w.field]!.sql} AS v ${from}${extra}
-           ), win AS (
+             SELECT r.match_id, r.kickoff, r.${part} AS entity_id, ${fields[w.field]!.sql} AS v,
+                    left(m.season, 4)::int AS season_start, ${coveredSql("r.team_id")} AS covered ${from}${extra}
+           ), ${segmentsSql(seqOrder)}, win AS (
              SELECT *, sum(v) OVER w AS total_v, count(*) OVER w AS n, array_agg(match_id) OVER w AS match_ids,
                        first_value(kickoff) OVER w AS start
-             FROM base WINDOW w AS (PARTITION BY entity_id ${seqOrder} ROWS BETWEEN ${size - 1} PRECEDING AND CURRENT ROW)
+             FROM segs WHERE covered
+             WINDOW w AS (PARTITION BY entity_id, segment ${seqOrder} ROWS BETWEEN ${size - 1} PRECEDING AND CURRENT ROW)
            )
-           SELECT entity_id, n::int AS length, start, kickoff AS "end", false AS ongoing, match_ids, total_v::int AS value
+           SELECT entity_id, n::int AS length, start, kickoff AS "end", false AS ongoing, match_ids, total_v::int AS value,
+                  NULL::bigint AS ended_by
            FROM win WHERE n = ${size} AND total_v >= ${atLeast}::int
            ORDER BY kickoff DESC LIMIT ${p.add(limit * 25)}`,
     values: p.values,

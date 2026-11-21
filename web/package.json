@@ -1,0 +1,37 @@
+{
+  "name": "@previouslyon/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "feed": "tsx scripts/feed.mts"
+  },
+  "dependencies": {
+    "@fontsource-variable/oswald": "^5.3.0",
+    "@fontsource-variable/source-serif-4": "^5.3.1",
+    "@previouslyon/engine": "*",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.69.0",
+    "motion": "^14.9.1",
+    "next": "^16.4.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "server-only": "^0.0.1",
+    "tailwind-merge": "^3.7.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "^16.4.5",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "vitest": "2.1.8"
+  }
+}

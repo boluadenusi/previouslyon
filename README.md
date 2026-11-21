@@ -57,6 +57,21 @@ npm run ask -- player_scored_n player=messi n=3 --as-of=2020-01-01
 npm test                                                             # validation + known-fact tests
 ```
 
+Web app (`web/`, Next.js; npm workspaces at the repo root):
+
+```powershell
+npm install                                   # once, at the repo root
+copy .env.example web\.env.local              # then set ADMIN_PASSWORD and IP_SALT
+npm run dev                                   # http://localhost:3000
+npm run feed -w web                           # after each update: "just happened" + streaks (last 8 days)
+npm test -w web
+```
+
+Pages: `/` builder + feed + streaks, `/q/<scenario>?...` answer (shareable; preview image at
+`/api/og/<scenario>?...`), `/suggest`, `/admin` (password = `ADMIN_PASSWORD`; unset = off).
+After the first full backfill, clear and rebuild the feed so it sees every season:
+`DELETE FROM feed_items;` then `npm run feed -w web -- 30`.
+
 To add a scenario, add a definition to the right file in `engine/src/scenarios/`; it is
 validated when the catalogue loads.
 
