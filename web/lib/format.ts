@@ -4,8 +4,9 @@ export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+/** Calendar days (UTC), so last night's 20:00 game is "1 day ago", not "today". */
 export function daysSince(iso: string, now: Date = new Date()): number {
-  return Math.max(0, Math.floor((now.getTime() - Date.parse(iso)) / DAY));
+  return Math.max(0, Math.floor(now.getTime() / DAY) - Math.floor(Date.parse(iso) / DAY));
 }
 
 export function plural(n: number, word: string): string {
