@@ -107,19 +107,20 @@ export function AnswerView({ loaded, initial, competitions, extras }: {
         <PitchMark shape="centre" corner="top-right" opacity={0.12} />
         <div className="absolute inset-bs-4 end-3 lg:inset-bs-6 lg:end-6"><StampMark stamp={stamp} delayMs={stampDelay} /></div>
 
+        {/* pe-[10.5rem]: room for the stamp (max-w 9rem, tilted, inset end-3/6) so the flaps wrap instead of sliding under it */}
         {!latest ? (
-          <div className="pe-24">
+          <div className="pe-[10.5rem]">
             <p className="mbe-2 font-display text-xs tracking-widest text-muted uppercase">hasn&apos;t happened since at least</p>
             <Flaps groups={(a.coverageFrom ?? "Aug 2016").toUpperCase().split(" ")} label={`not since at least ${a.coverageFrom ?? "2016"}`} />
             <p className="mbs-3 text-muted">Not in any game we have.</p>
           </div>
         ) : latest.ongoing ? (
-          <div className="pe-24">
+          <div className="pe-[10.5rem]">
             <Flaps groups={[String(latest.length)]} label={`${latest.length} games and counting`} />
             <p className="mbs-2 font-display tracking-wide text-muted uppercase">games and counting · since {fmtDate(latest.start)}</p>
           </div>
         ) : (
-          <div className="pe-24">
+          <div className="pe-[10.5rem]">
             <Flaps groups={dayMonth(latest.end)} label={fmtDate(latest.end)} />
             <p className="mbs-2 font-display tracking-wide text-muted uppercase">
               {new Date(latest.end).getUTCFullYear()} · {ago(daysSince(latest.end, now))}

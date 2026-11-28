@@ -696,11 +696,13 @@ export function Timeline({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       className={cn(
-        // clip-path rather than overflow: it also clips composited layers.
+        // clip-path also clips composited layers; overflow-clip too, because Safari still counts
+        // clip-path-hidden cards in the page width and zooms the whole page out on iPhones
+        // (clip, not hidden: a hidden box scrolls itself when focus lands on an off-screen card).
         // The whole stage fades at its edges together, so a card never turns
         // see-through over the cables behind it.
         "[mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]",
-        "relative w-full cursor-grab touch-pan-y overscroll-x-contain [clip-path:inset(0)] active:cursor-grabbing",
+        "relative w-full cursor-grab touch-pan-y overscroll-x-contain overflow-clip [clip-path:inset(0)] active:cursor-grabbing",
         TOUCH_GESTURE_CLASS,
         className,
       )}
