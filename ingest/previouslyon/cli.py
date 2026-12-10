@@ -2,7 +2,8 @@
 
   python -m previouslyon.cli backfill                       # everything, all seasons
   python -m previouslyon.cli backfill --comp 47 --season 2016/2017 --limit 20
-  python -m previouslyon.cli update                         # current season + re-fetch last 7 days
+  python -m previouslyon.cli update                         # last 7 days from ESPN (FotMob returns 401 since Dec 2026)
+  python -m previouslyon.cli update --since 2026-11-01      # longer window, e.g. to catch up or to link ids
   python -m previouslyon.cli reload                         # rebuild DB from cache only, no network
   python -m previouslyon.cli derive                         # recompute coaches + card counts only
 """
@@ -19,7 +20,8 @@ from collections import Counter
 
 import psycopg
 
-from .competitions import BY_ID, COMPETITIONS, seasons_for
+from .competitions import BY_ID, COMPETITIONS, season_label, seasons_for
+from .espn import MATCH_BASE, Espn, EspnIds, apply_ids, kickoff_of, parse_espn
 from .fetch import CACHE, Blocked, FotMob
 from .load import apply_migrations, derive, ensure_competitions, save_match
 from .parse import SkipMatch, parse_match
@@ -164,6 +166,84 @@ def run(args) -> None:
     print(f"done: {dict(stats)}; derived {d}; requests {fm.requests_made}")
 
 
+def load_espn(conn, es: Espn, comps, days: list[dt.date], stats: Counter, verbose: bool = False) -> None:
+    """Every finished match on these days from ESPN. Raises Blocked / Abort to stop the run."""
+    ids = EspnIds(conn)
+    consecutive_errors = 0
+    for comp in comps:  # leagues come first, so a cup can tell which clubs are top-flight
+        for day in days:
+            for ev in es.scoreboard(comp.espn, day).get("events") or []:
+                if not ev["status"]["type"].get("completed"):
+                    continue
+                try:
+                    with conn.transaction():  # savepoint: one bad match doesn't sink the day
+                        outcome = load_espn_event(conn, es, ids, comp, ev)
+                except SkipMatch:
+                    stats["skipped"] += 1
+                    continue
+                except Blocked:
+                    raise
+                except Exception as e:
+                    stats["errors"] += 1
+                    consecutive_errors += 1
+                    print(f"  x espn {ev['id']}: {e!r}", file=sys.stderr, flush=True)
+                    if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                        raise Abort(f"{consecutive_errors} failures in a row, last: {e!r}")
+                    continue
+                consecutive_errors = 0
+                stats[outcome] += 1
+                if verbose:
+                    print(f"  {outcome}: {ev['name']} ({day})", flush=True)
+            conn.commit()
+        print(f"{comp.name}: {days[0]}..{days[-1]}  (requests so far {es.requests_made})", flush=True)
+    stats["new_teams"], stats["new_players"] = ids.created["team"], ids.created["player"]
+
+
+def load_espn_event(conn, es: Espn, ids: EspnIds, comp, ev: dict) -> str:
+    kick = kickoff_of(ev["date"])
+    home, away = ids.teams(comp.id, ev, create=False)
+    if comp.league_for_teams and not ids.in_league(comp.league_for_teams, (home, away), kick):
+        return "other_cup_game"  # two lower-league clubs (or a club we couldn't place)
+    pm = parse_espn(es.summary(comp.espn, ev["id"]), comp.id, season_label(current_start_year(kick.date())))
+    raw_home, raw_away = pm.match["home_team_id"], pm.match["away_team_id"]
+    existing = ids.existing_match(home, away, kick) if home and away else None
+    if existing is not None and existing < MATCH_BASE:  # already loaded from FotMob: only learn its player ids
+        ids.players(pm, {raw_home: home, raw_away: away}, create=False, same_match=existing)
+        return "linked"
+    home, away = ids.teams(comp.id, ev, create=True)
+    teams = {raw_home: home, raw_away: away}
+    existing = ids.existing_match(home, away, kick)  # teams can first be pinned just above
+    if existing is not None and existing < MATCH_BASE:
+        ids.players(pm, teams, create=False, same_match=existing)
+        return "linked"
+    apply_ids(pm, teams, ids.players(pm, teams, create=True))
+    save_match(conn, pm)
+    return pm.match["detail_level"]
+
+
+def update_espn(args) -> None:
+    keep_awake()
+    es = Espn(delay=args.delay)
+    comps = [BY_ID[c] for c in args.comp] if args.comp else COMPETITIONS
+    today = dt.datetime.now(dt.timezone.utc).date()
+    since = dt.date.fromisoformat(args.since) if args.since else today - dt.timedelta(days=7)
+    days = [since + dt.timedelta(days=i) for i in range((today - since).days + 1)]
+    stats = Counter()
+    with psycopg.connect(db_url()) as conn:
+        migrate(conn)
+        ensure_competitions(conn)
+        conn.commit()
+        try:
+            load_espn(conn, es, comps, days, stats, args.verbose)
+        except (Blocked, Abort) as e:
+            conn.commit()
+            print(f"stopped: {e}. Loaded so far: {dict(stats)}", file=sys.stderr, flush=True)
+            sys.exit(2)
+        d = derive(conn)
+        conn.commit()
+    print(f"done: {dict(stats)}; derived {d}; requests {es.requests_made}")
+
+
 def reload_from_cache(args) -> None:
     """Rebuild the database from cached JSON only (after a parser change)."""
     stats = Counter()
@@ -199,9 +279,12 @@ def main(argv=None) -> None:
     ap.add_argument("--season", action="append", help="e.g. 2016/2017 (repeatable)")
     ap.add_argument("--limit", type=int, help="max matches per competition-season (testing)")
     ap.add_argument("--delay", type=float, default=2.0, help="seconds between requests")
+    ap.add_argument("--since", help="update: first day to fetch from ESPN, YYYY-MM-DD (default: 7 days ago)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
-    if args.mode == "derive":
+    if args.mode == "update":
+        update_espn(args)
+    elif args.mode == "derive":
         with psycopg.connect(db_url()) as conn:
             migrate(conn)
             print(f"derived {derive(conn)}")

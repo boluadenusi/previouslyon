@@ -138,8 +138,24 @@ def derive(conn: psycopg.Connection) -> dict:
     return {"coaches_inferred": infer_coaches(conn), "card_counts": card_counts(conn)}
 
 
+# ESPN has no coaches: an ESPN-loaded match gets the club's last FotMob coach.
+# shortcut: wrong after a sacking from Dec 2026 on; needs a coach source or a manual override table.
+CARRY_COACHES = """
+UPDATE team_matches t
+   SET coach_id = (SELECT p.coach_id FROM team_matches p
+                    WHERE p.team_id = t.team_id AND p.coach_source = 'fotmob' AND p.kickoff < t.kickoff
+                    ORDER BY p.kickoff DESC LIMIT 1),
+       coach_source = 'inferred'
+ WHERE t.match_id >= 10000000000 AND t.coach_id IS NULL
+   AND EXISTS (SELECT 1 FROM team_matches p
+                WHERE p.team_id = t.team_id AND p.coach_source = 'fotmob' AND p.kickoff < t.kickoff)
+"""
+
+
 def infer_coaches(conn: psycopg.Connection) -> int:
     with conn.cursor() as cur:
         cur.execute("UPDATE team_matches SET coach_id = NULL, coach_source = NULL WHERE coach_source = 'inferred'")
         cur.execute(INFER_COACHES)
-        return cur.rowcount
+        n = cur.rowcount
+        cur.execute(CARRY_COACHES)
+        return n + cur.rowcount

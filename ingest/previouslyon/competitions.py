@@ -12,23 +12,24 @@ class Competition:
     country: str | None    # None for UEFA
     league_for_teams: int | None = None  # cups: the top flight whose clubs we care about
     first_season: int = FIRST_SEASON
+    espn: str = ""         # ESPN league code, for the daily update
 
 
 COMPETITIONS = [
-    Competition(47, "Premier League", "league", "ENG"),
-    Competition(87, "LaLiga", "league", "ESP"),
-    Competition(55, "Serie A", "league", "ITA"),
-    Competition(54, "Bundesliga", "league", "GER"),
-    Competition(53, "Ligue 1", "league", "FRA"),
-    Competition(42, "Champions League", "uefa", None),
-    Competition(73, "Europa League", "uefa", None),
-    Competition(10216, "Conference League", "uefa", None, first_season=2021),
-    Competition(132, "FA Cup", "cup", "ENG", 47),
-    Competition(133, "EFL Cup", "cup", "ENG", 47),
-    Competition(138, "Copa del Rey", "cup", "ESP", 87),
-    Competition(141, "Coppa Italia", "cup", "ITA", 55),
-    Competition(209, "DFB Pokal", "cup", "GER", 54),
-    Competition(134, "Coupe de France", "cup", "FRA", 53),
+    Competition(47, "Premier League", "league", "ENG", espn="eng.1"),
+    Competition(87, "LaLiga", "league", "ESP", espn="esp.1"),
+    Competition(55, "Serie A", "league", "ITA", espn="ita.1"),
+    Competition(54, "Bundesliga", "league", "GER", espn="ger.1"),
+    Competition(53, "Ligue 1", "league", "FRA", espn="fra.1"),
+    Competition(42, "Champions League", "uefa", None, espn="uefa.champions"),
+    Competition(73, "Europa League", "uefa", None, espn="uefa.europa"),
+    Competition(10216, "Conference League", "uefa", None, first_season=2021, espn="uefa.europa.conf"),
+    Competition(132, "FA Cup", "cup", "ENG", 47, espn="eng.fa"),
+    Competition(133, "EFL Cup", "cup", "ENG", 47, espn="eng.league_cup"),
+    Competition(138, "Copa del Rey", "cup", "ESP", 87, espn="esp.copa_del_rey"),
+    Competition(141, "Coppa Italia", "cup", "ITA", 55, espn="ita.coppa_italia"),
+    Competition(209, "DFB Pokal", "cup", "GER", 54, espn="ger.dfb_pokal"),
+    Competition(134, "Coupe de France", "cup", "FRA", 53, espn="fra.coupe_de_france"),
 ]
 BY_ID = {c.id: c for c in COMPETITIONS}
 

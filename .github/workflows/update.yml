@@ -1,4 +1,4 @@
-# Daily: fetch new results from FotMob into Supabase, then refresh the "just happened" feed and streaks.
+# Daily: fetch new results from ESPN into Supabase (FotMob returns 401 since Dec 2026), then refresh the "just happened" feed and streaks.
 # Also keeps the free Supabase database from pausing. Run by hand from the Actions tab ("Run workflow").
 name: Daily update
 
@@ -6,6 +6,10 @@ on:
   schedule:
     - cron: "0 6 * * *" # 06:00 UTC, after the late European kick-offs
   workflow_dispatch:
+    inputs:
+      since:
+        description: "First day to fetch from ESPN, YYYY-MM-DD (empty = last 7 days)"
+        required: false
 
 concurrency: daily-update
 
@@ -27,7 +31,9 @@ jobs:
 
       - name: Fetch new matches
         working-directory: ingest
-        run: python -m previouslyon.cli update
+        env:
+          SINCE: ${{ inputs.since }}
+        run: python -m previouslyon.cli update ${SINCE:+--since "$SINCE"}
 
       - uses: actions/setup-node@v4
         with:
