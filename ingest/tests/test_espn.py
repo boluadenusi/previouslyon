@@ -225,3 +225,32 @@ def test_new_match_reuses_ids_and_carries_the_coach(db):
                        (pm.match["id"],)).fetchone()
     assert coach == (77, "inferred")
     assert db.execute("SELECT name FROM teams WHERE id = 20").fetchone() == ("Liverpool FC",)
+
+
+def test_shared_match_beats_a_club_name_guess(db):
+    # FotMob: "Hamburger SV" in the Bundesliga, and an amateur "HEBC Hamburg" from a DFB Pokal tie
+    db.execute("""INSERT INTO competitions VALUES (54, 'Bundesliga', 'league', 'GER', '2016/2017'),
+                                                  (209, 'DFB Pokal', 'cup', 'GER', '2016/2017')""")
+    db.execute("INSERT INTO teams VALUES (30, 'Hamburger SV', NULL), (40, 'HEBC Hamburg', NULL), (50, 'Werder Bremen', NULL)")
+    db.execute("""INSERT INTO matches (id, competition_id, season, kickoff, home_team_id, away_team_id,
+                      home_score, away_score, detail_level) VALUES
+                  (600, 54, '2026/2027', '2026-11-22 16:30+00', 50, 30, 4, 0, 'full'),
+                  (601, 209, '2026/2027', '2026-10-28 17:00+00', 40, 50, 0, 3, 'full')""")
+    db.execute("""INSERT INTO team_matches (match_id, team_id, opponent_id, is_home, kickoff, competition_id,
+                      goals_for, goals_against, result) VALUES
+                  (600, 50, 30, true, '2026-11-22 16:30+00', 54, 4, 0, 'W'),
+                  (600, 30, 50, false, '2026-11-22 16:30+00', 54, 0, 4, 'L'),
+                  (601, 40, 50, true, '2026-10-28 17:00+00', 209, 0, 3, 'L'),
+                  (601, 50, 40, false, '2026-10-28 17:00+00', 209, 3, 0, 'W')""")
+    hsv, werder = {"id": "1", "displayName": "Hamburg SV"}, {"id": "2", "displayName": "Werder Bremen"}
+
+    def event(home, away, score, when):
+        e = scoreboard_event(score=score, when=when)
+        e["competitions"][0]["competitors"][0]["team"] = home
+        e["competitions"][0]["competitors"][1]["team"] = away
+        return e
+
+    # no FotMob copy, and no Bundesliga club called "Hamburg": unknown, not the amateur HEBC
+    assert EspnIds(db).teams(54, event(hsv, werder, (1, 1), "2026-12-05T14:30Z"), create=False) == (None, 50)
+    # the FotMob copy of Werder 4-0 HSV settles it
+    assert EspnIds(db).teams(54, event(werder, hsv, (4, 0), "2026-11-22T16:30Z"), create=False) == (50, 30)

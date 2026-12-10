@@ -20,6 +20,7 @@ from pathlib import Path
 
 import requests
 
+from .competitions import BY_ID
 from .fetch import CACHE, UA, Blocked
 from .parse import ParsedMatch, SkipMatch, _int, _norm
 
@@ -346,7 +347,7 @@ class EspnIds:
             self.map[kind][eid] = our
         self.taken = {k: set(v.values()) for k, v in self.map.items()}
         self._names = None
-        self._tn = None
+        self._tn: dict[int | None, list] = {}
         self.created = {"team": 0, "player": 0}
 
     def _save(self, kind: str, eid: int, our: int) -> int:
@@ -358,17 +359,22 @@ class EspnIds:
 
     # teams --------------------------------------------------------------------
     def teams(self, comp_id: int, ev: dict, *, create: bool) -> tuple[int | None, int | None]:
-        """Our ids for a scoreboard event's home and away teams (None = unknown and create=False)."""
+        """Our ids for a scoreboard event's home and away teams (None = unknown and create=False).
+
+        A copy of the match already loaded from FotMob (same competition, kick-off within 3h, same score)
+        settles it; a club-name guess only breaks ties between such copies, or stands alone when there is none.
+        """
         sides = {c["homeAway"]: c for c in ev["competitions"][0]["competitors"]}
         eids = [_int(sides[s]["team"]["id"]) for s in ("home", "away")]
-        ours = [self.map["team"].get(e) for e in eids]
+        saved = [self.map["team"].get(e) for e in eids]
+        guess = list(saved)
         for i, s in enumerate(("home", "away")):
-            if ours[i] is None:  # same club name
+            if guess[i] is None:
                 t = sides[s]["team"]
-                c = team_pick([t.get("displayName"), t.get("shortDisplayName")], self._team_names())
-                if c is not None and c not in self.taken["team"]:
-                    ours[i] = self._save("team", eids[i], c)
-        if None in ours:  # the same match, already loaded from FotMob, pins both teams (one known is enough)
+                c = self._name_guess(comp_id, [t.get("displayName"), t.get("shortDisplayName")])
+                guess[i] = c if c not in self.taken["team"] else None
+        ours = guess
+        if None in saved:
             kick = kickoff_of(ev["date"])
             score = (_int(sides["home"].get("score")), _int(sides["away"].get("score")))
             hits = [r for r in self.conn.execute(
@@ -376,26 +382,42 @@ class EspnIds:
                     WHERE competition_id = %s AND id < %s AND home_score = %s AND away_score = %s
                       AND kickoff BETWEEN %s AND %s""",
                 (comp_id, MATCH_BASE, *score, kick - dt.timedelta(hours=3), kick + dt.timedelta(hours=3))).fetchall()
-                if all(o is None or o == r[i] for i, o in enumerate(ours))]
+                if all(o is None or o == r[i] for i, o in enumerate(saved))]
+            if len(hits) > 1:
+                hits = [r for r in hits if all(g is None or g == r[i] for i, g in enumerate(guess))]
             if len(hits) == 1:
-                for i, e in enumerate(eids):
-                    if ours[i] is None and hits[0][i] not in self.taken["team"]:
-                        ours[i] = self._save("team", e, hits[0][i])
+                ours = [saved[i] if saved[i] is not None else
+                        (hits[0][i] if hits[0][i] not in self.taken["team"] else None) for i in range(2)]
         for i in range(2):
-            if ours[i] is None and create:
+            if saved[i] is None and ours[i] is not None:
+                self._save("team", eids[i], ours[i])
+            elif ours[i] is None and create:
                 ours[i] = self._save("team", eids[i], ID_BASE + eids[i])
                 self.created["team"] += 1
         return ours[0], ours[1]
 
-    def _team_names(self) -> list[tuple[int, str]]:
-        if self._tn is None:
+    def _name_guess(self, comp_id: int, names: list[str | None]) -> int | None:
+        """Club-name match among clubs that played this competition: for a cup, its league's clubs first;
+        for a UEFA competition, any club. (Not all clubs: "Hamburg" must not land on an amateur HEBC Hamburg.)"""
+        comp = BY_ID.get(comp_id)
+        pools = ([None] if comp is None or comp.kind == "uefa" else
+                 [comp.league_for_teams, comp_id] if comp.league_for_teams else [comp_id])
+        for pool in pools:
+            hit = team_pick(names, self._team_names(pool))
+            if hit is not None:
+                return hit
+        return None
+
+    def _team_names(self, comp_id: int | None) -> list[tuple[int, str]]:
+        if comp_id not in self._tn:
             rows = self.conn.execute(
                 """SELECT DISTINCT t.id, n FROM teams t JOIN team_matches tm ON tm.team_id = t.id,
                           LATERAL (VALUES (t.name), (t.short_name)) v(n)
-                    WHERE n IS NOT NULL AND t.id < %s AND tm.kickoff > now() - interval '800 days'""",
-                (ID_BASE,)).fetchall()
-            self._tn = [(i, n) for i, n in rows]
-        return self._tn
+                    WHERE n IS NOT NULL AND t.id < %s AND tm.kickoff > now() - interval '800 days'
+                      AND (%s::int IS NULL OR tm.competition_id = %s)""",
+                (ID_BASE, comp_id, comp_id)).fetchall()
+            self._tn[comp_id] = [(i, n) for i, n in rows]
+        return self._tn[comp_id]
 
     def in_league(self, league_id: int, team_ids, kick: dt.datetime) -> bool:
         ids = [t for t in team_ids if t is not None]
