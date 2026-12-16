@@ -14,7 +14,8 @@ function one(v: string | string[] | undefined): string | undefined {
 }
 
 function int(name: string, v: string): number {
-  if (!/^-?\d{1,9}$/.test(v)) throw new InputError(`${name} must be a whole number`);
+  // ESPN-only teams/players are 1e9 + ESPN id, so ids run to 10+ digits; 15 stays a safe integer.
+  if (!/^-?\d{1,15}$/.test(v)) throw new InputError(`${name} must be a whole number`);
   return Number(v);
 }
 

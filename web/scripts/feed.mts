@@ -47,7 +47,12 @@ function isNews(a: Answer, q: Ask, kickoff: Date): string | null {
   if (!l || Date.parse(l.end) !== kickoff.getTime()) return null;
   const n = q.inputs.n;
   if (l.length > 1 && n !== undefined && l.length !== n) return null;
-  if (!a.previous) return `first time since at least ${a.coverageFrom ?? "2016"}`;
+  if (!a.previous) {
+    // A club/player new to our data has no history yet, so "first time" there isn't news.
+    const from = a.coverageFrom ? Date.parse(`1 ${a.coverageFrom}`) : NaN;
+    if (!Number.isNaN(from) && (kickoff.getTime() - from) / DAY < NEWSWORTHY_DAYS) return null;
+    return `first time since at least ${a.coverageFrom ?? "2016"}`;
+  }
   if ((Date.parse(l.end) - Date.parse(a.previous.end)) / DAY < NEWSWORTHY_DAYS) return null;
   return `first time since ${monthYear(a.previous.end)}`;
 }

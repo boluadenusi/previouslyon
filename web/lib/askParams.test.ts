@@ -24,6 +24,10 @@ describe("askParams", () => {
     expect(ask.inputs).toEqual({ club: 1 });
   });
 
+  it("accepts ESPN-only ids (1e9 + ESPN id)", () => {
+    expect(askFromParams(wonRun, { club: "1000021455" }).inputs).toEqual({ club: 1000021455 });
+  });
+
   it("rejects malformed values with an InputError", () => {
     for (const bad of [{ club: "abc" }, { club: "1", n: "2.5" }, { club: "1", venue: "moon" }, { club: "1", asof: "yesterday" }, { club: "1", comp: "ucl" }])
       expect(() => askFromParams(wonRun, bad)).toThrow(InputError);
