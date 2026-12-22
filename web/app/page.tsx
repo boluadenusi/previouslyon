@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { db, search } from "@previouslyon/engine";
+import { AskBox } from "@/components/AskBox";
 import { Builder, type BuilderInitial } from "@/components/Builder";
 import { DroughtBoard } from "@/components/DroughtBoard";
 import { MiniForm } from "@/components/Scoreboard";
@@ -61,6 +62,8 @@ export default async function Home({ searchParams }: Props) {
               We go back through every game since August 2016.
             </p>
           </div>
+          <AskBox />
+          <h2 className="font-display text-2xl uppercase">or pick a question</h2>
           <Builder key={JSON.stringify(initial ?? null)} competitions={competitions} initial={initial} />
         </section>
 
